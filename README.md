@@ -14,7 +14,8 @@ Play on one console, sync, and pick up the same save on another.
 <img src="docs/screenshots/saves.png" width="200" alt="Your saves and their sync status">&nbsp;
 <img src="docs/screenshots/versions.png" width="200" alt="Version history with roll back">&nbsp;
 <img src="docs/screenshots/conflict.png" width="200" alt="Choosing which save to keep on a conflict">&nbsp;
-<img src="docs/screenshots/sign-in.png" width="200" alt="Signing in with a QR code">
+<img src="docs/screenshots/sign-in.png" width="200" alt="Signing in with a QR code">&nbsp;
+<img src="docs/screenshots/wifi.png" width="200" alt="Choosing a WiFi network">
 
 [**⬇️ Download**](https://github.com/Scaletta/retrosave-ds/releases/latest) ·
 [Install](#-install) ·
@@ -44,6 +45,7 @@ always be rolled back.
 | 🤝 **Never overwrites without asking** | When a save changed on two consoles, you choose which one to keep, and the other stays in the history. |
 | 📥 **Restore** | Saves that are only in the cloud can be copied to the card. |
 | 🔄 **Auto sync** | Optionally sync when the app starts (off by default). |
+| 📶 **Pick your WiFi** | Use the console's own WiFi settings or any nearby network, with the password typed on a touch keyboard. Up to 3 networks are remembered, and the last one connects by itself. |
 | 📱 **Sign in with a code** | Scan the QR code or open the link on your phone and enter the code shown on the DS. No typing passwords on the console. |
 | 🆕 **Updates itself** | When a new version is out, the app offers to download it, checks its signature and replaces itself. |
 | 🔒 **Secure** | HTTPS with certificate checks for every connection. |
@@ -62,12 +64,8 @@ always be rolled back.
 - **melonDS** for testing (see [Development](#-development)).
 
 > [!TIP]
-> On start, Retrosave asks which WiFi to use: the networks saved in the
-> console's own settings ("Known WFC networks"), or another nearby network
-> whose password you type in the app. Retrosave remembers up to 3 of those
-> (in `/retrosave/wifi.ini`) and connects to the last one used on its own
-> after 3 seconds when it's in range. Some old flashcarts start homebrew in DS
-> mode even on a DSi; then only open and WEP networks work.
+> Some old flashcarts start homebrew in DS mode even on a DSi; then only open
+> and WEP networks work.
 
 ## 📦 Install
 
@@ -83,6 +81,39 @@ updates itself. This needs a loader that tells the app where its `.nds` is
 new release over the old file by hand.
 
 ## 🧭 Using it
+
+### Choosing a WiFi network
+
+On start, Retrosave shows the WiFi networks it can use and marks the ones in
+range:
+
+- **Known WFC networks**: the connections saved in the console's own
+  settings (System Settings on a DSi, the WFC setup of a DS game otherwise).
+- **Your saved networks**: up to 3 networks you added in Retrosave.
+- **Other network...**: lists nearby networks with their signal and security.
+  Pick one and type its password on the touch keyboard (or with the D-pad).
+  After it connects, it's saved, replacing the oldest one when there are
+  already 3.
+
+When the network you used last (or another saved one) is in range, Retrosave
+connects to it after 3 seconds; press any button to choose yourself.
+
+| Button | Action |
+| --- | --- |
+| <kbd>A</kbd> (or tap) | Connect |
+| <kbd>Y</kbd> | Forget the selected saved network |
+| <kbd>START</kbd> | Exit |
+
+On the keyboard, <kbd>L</kbd> switches to capitals, <kbd>R</kbd> to symbols,
+<kbd>B</kbd> deletes and <kbd>START</kbd> connects. Saved networks and their
+passwords are stored as plain text in `/retrosave/wifi.ini`.
+
+> [!NOTE]
+> On a DSi in DSi mode, WiFi only starts once per power-on. If you start
+> Retrosave a second time without switching the DSi off, it asks you to
+> restart the console.
+
+### Syncing
 
 The top screen shows the selected save and its history; the bottom screen
 lists your saves and can be used with touch.

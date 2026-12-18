@@ -1,27 +1,142 @@
-// Renders the UI screens to PPM images on a PC, to check layouts without a DS.
+// Renders the UI screens to PNG images on a PC, to check layouts without a DS.
 // Usage: make -C tools/preview  (writes PNGs to tools/preview/out/)
+//
+// Game icons: put a PNG named like the save file in tools/preview/icons/,
+// e.g. icons/Mario Kart DS.png for "Mario Kart DS.sav". Any size works; it is
+// scaled to 32x32. Games without one get a placeholder.
+//
+// Or use your own ROMs: make -C tools/preview ROMS=/path/to/roms. The first
+// .nds files there (sorted by name) replace the demo games, with the title
+// and icon from each ROM's banner.
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
+#include <dirent.h>
 #include <string>
+#include <vector>
 
+#include "ui/game_icon.h"
 #include "ui/screens.h"
 
 static Canvas top, bottom;
 
+// PNG writer without libraries: stored (uncompressed) zlib blocks.
+static uint32_t crc32(const unsigned char *d, size_t n, uint32_t c = 0xffffffffu)
+{
+    for (size_t i = 0; i < n; i++)
+    {
+        c ^= d[i];
+        for (int k = 0; k < 8; k++)
+            c = (c >> 1) ^ (0xedb88320u & (0u - (c & 1)));
+    }
+    return c;
+}
+
+static void put_be32(std::string &s, uint32_t v)
+{
+    for (int i = 3; i >= 0; i--)
+        s += (char)((v >> (i * 8)) & 0xff);
+}
+
+static void png_chunk(FILE *f, const char *type, const std::string &data)
+{
+    std::string c(type, 4);
+    c += data;
+    std::string out;
+    put_be32(out, (uint32_t)data.size());
+    out += c;
+    put_be32(out, crc32((const unsigned char *)c.data(), c.size()) ^ 0xffffffffu);
+    fwrite(out.data(), 1, out.size(), f);
+}
+
+static void write_png(const std::string &path, int w, int h, const std::vector<unsigned char> &rgb)
+{
+    std::string raw;  // Filter byte 0 + RGB per row
+    for (int y = 0; y < h; y++)
+    {
+        raw += '\0';
+        raw.append((const char *)&rgb[(size_t)y * w * 3], (size_t)w * 3);
+    }
+    std::string z = "\x78\x01";
+    uint32_t s1 = 1, s2 = 0;  // Adler-32
+    for (unsigned char ch : raw)
+    {
+        s1 = (s1 + ch) % 65521;
+        s2 = (s2 + s1) % 65521;
+    }
+    for (size_t pos = 0; pos < raw.size() || pos == 0;)
+    {
+        size_t n = std::min<size_t>(65535, raw.size() - pos);
+        bool last = pos + n >= raw.size();
+        z += (char)(last ? 1 : 0);
+        z += (char)(n & 0xff);
+        z += (char)(n >> 8);
+        z += (char)(~n & 0xff);
+        z += (char)((~n >> 8) & 0xff);
+        z.append(raw, pos, n);
+        pos += n;
+        if (last)
+            break;
+    }
+    put_be32(z, (s2 << 16) | s1);
+
+    FILE *f = fopen(path.c_str(), "wb");
+    if (!f)
+    {
+        fprintf(stderr, "Can't write %s\n", path.c_str());
+        return;
+    }
+    fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+    std::string ihdr;
+    put_be32(ihdr, w);
+    put_be32(ihdr, h);
+    ihdr += std::string("\x08\x02\x00\x00\x00", 5);  // 8 bit RGB
+    png_chunk(f, "IHDR", ihdr);
+    png_chunk(f, "IDAT", z);
+    png_chunk(f, "IEND", "");
+    fclose(f);
+}
+
 static void save(const char *name)
 {
-    // Top and bottom screen stacked with a small gap, like the console.
-    const int gap = 8;
-    std::string path = std::string("out/") + name + ".ppm";
-    FILE *f = fopen(path.c_str(), "wb");
-    fprintf(f, "P6\n%d %d\n255\n", Canvas::W, Canvas::H * 2 + gap);
-    auto put = [&](Color c) {
-        int r = (c & 31) * 255 / 31, g = ((c >> 5) & 31) * 255 / 31, b = ((c >> 10) & 31) * 255 / 31;
-        fputc(r, f); fputc(g, f); fputc(b, f);
-    };
-    for (int i = 0; i < Canvas::W * Canvas::H; i++) put(top.px[i]);
-    for (int i = 0; i < Canvas::W * gap; i++) put(color_rgb(0x30, 0x30, 0x30));
-    for (int i = 0; i < Canvas::W * Canvas::H; i++) put(bottom.px[i]);
+    // Top and bottom screen stacked with a small gap, like the console, at
+    // twice the size.
+    const int gap = 8, scale = 2;
+    const int w = Canvas::W, h = Canvas::H * 2 + gap;
+    std::vector<Color> px;
+    px.insert(px.end(), top.px, top.px + Canvas::W * Canvas::H);
+    px.insert(px.end(), (size_t)Canvas::W * gap, color_rgb(0x30, 0x30, 0x30));
+    px.insert(px.end(), bottom.px, bottom.px + Canvas::W * Canvas::H);
+
+    std::vector<unsigned char> rgb((size_t)w * scale * h * scale * 3);
+    for (int y = 0; y < h * scale; y++)
+        for (int x = 0; x < w * scale; x++)
+        {
+            Color c = px[(size_t)(y / scale) * w + x / scale];
+            unsigned char *o = &rgb[((size_t)y * w * scale + x) * 3];
+            o[0] = (c & 31) * 255 / 31;
+            o[1] = ((c >> 5) & 31) * 255 / 31;
+            o[2] = ((c >> 10) & 31) * 255 / 31;
+        }
+    write_png(std::string("out/") + name + ".png", w * scale, h * scale, rgb);
+}
+
+// 32x32 RGBA that the Makefile wrote from icons/<name>.png
+static bool load_icon(const std::string &name, std::vector<Color> &icon)
+{
+    FILE *f = fopen(("build/icons/" + name + ".rgba").c_str(), "rb");
+    if (!f)
+        return false;
+    unsigned char px[32 * 32 * 4];
+    bool ok = fread(px, 1, sizeof(px), f) == sizeof(px);
     fclose(f);
+    if (!ok)
+        return false;
+    icon.assign(32 * 32, 0);
+    for (int i = 0; i < 32 * 32; i++)
+        if (px[i * 4 + 3] >= 128)  // DS icons have no partial transparency
+            icon[i] = color_rgb(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+    return true;
 }
 
 static std::vector<Color> fake_icon(int seed)
@@ -37,7 +152,28 @@ static std::vector<Color> fake_icon(int seed)
     return icon;
 }
 
-int main()
+// .nds files in dir, sorted by name
+static std::vector<std::string> list_roms(const std::string &dir)
+{
+    std::vector<std::string> roms;
+    DIR *d = opendir(dir.c_str());
+    if (!d)
+    {
+        fprintf(stderr, "Can't open ROM folder %s\n", dir.c_str());
+        return roms;
+    }
+    while (struct dirent *e = readdir(d))
+    {
+        std::string n = e->d_name;
+        if (n.size() > 4 && (n.substr(n.size() - 4) == ".nds" || n.substr(n.size() - 4) == ".NDS"))
+            roms.push_back(dir + "/" + n);
+    }
+    closedir(d);
+    std::sort(roms.begin(), roms.end());
+    return roms;
+}
+
+int main(int argc, char *argv[])
 {
     UiState s;
     s.device = "dsi";
@@ -52,6 +188,32 @@ int main()
     s.rows.push_back(r);
     r = GameRow(); r.title = "Professor Layton.sav"; r.file = "Professor Layton.sav"; r.state = RowState::CloudOnly;
     s.rows.push_back(r);
+    // Real icons from icons/<save name>.png where there is one
+    for (GameRow &row : s.rows)
+        load_icon(row.file.substr(0, row.file.rfind('.')), row.icon);
+
+    // Or real games from a ROM folder (argument 1)
+    if (argc > 1 && argv[1][0])
+    {
+        std::vector<std::string> roms = list_roms(argv[1]);
+        size_t i = 0;
+        for (const std::string &rom : roms)
+        {
+            if (i >= s.rows.size())
+                break;
+            Color icon[32 * 32];
+            if (!load_rom_icon(rom, icon))
+                continue;
+            GameRow &row = s.rows[i++];
+            std::string name = rom.substr(rom.rfind('/') + 1);
+            name = name.substr(0, name.size() - 4);
+            std::string title = load_rom_title(rom);
+            row.title = title.empty() ? name : title;
+            row.file = name + ".sav";
+            row.icon.assign(icon, icon + 32 * 32);
+        }
+        printf("ROM icons: %zu of %zu games\n", i, s.rows.size());
+    }
 
     VersionRow v;
     v.when = "2026-12-17T23:12:45.123Z"; v.device = "dsi"; v.size = 524288; v.current = true;
@@ -65,7 +227,7 @@ int main()
 
     std::vector<BootStep> steps = { { "SD card", StepState::Done }, { "WiFi", StepState::Done },
                                     { "Google account", StepState::Running }, { "Scanning saves", StepState::Pending } };
-    draw_boot(top, steps, "v0.5.0-beta");
+    draw_boot(top, steps, "v0.1.0-beta");
     draw_login(bottom, "Sign in to Google Drive", "https://www.google.com/device", "https://www.google.com/device", "XKCD-WQRT", 1754);
     save("1_login");
     draw_login(bottom, "Sign in to Google Drive", "https://www.google.com/device", "https://www.google.com/device", "WMWM-WMWM-WMW", 1754);
@@ -76,7 +238,7 @@ int main()
     save("1d_link_account");
 
     steps[2].state = StepState::Failed;
-    draw_boot(top, steps, "v0.5.0-beta");
+    draw_boot(top, steps, "v0.1.0-beta");
     draw_message(bottom, "Can't connect to WiFi", "Set up a connection in the console's settings. DS and DS Lite only support open and WEP networks.", "START Exit", true);
     save("2_error");
 
@@ -99,7 +261,7 @@ int main()
     save("5_progress");
 
     SettingsView sv;
-    sv.device = "dsi"; sv.version = "v0.5.0-beta"; sv.selected = 1; sv.auto_sync = true;
+    sv.device = "dsi"; sv.version = "v0.1.0-beta"; sv.selected = 1; sv.auto_sync = true;
     sv.storage = "Flashcard"; sv.storage_choice = true;
     draw_details(top, s);
     draw_settings(bottom, sv);
@@ -126,11 +288,11 @@ int main()
     draw_rollback_confirm(bottom, s.rows[1], s.versions[1], 0);
     save("9b_rollback_confirm");
 
-    draw_update_prompt(bottom, "v0.5.0-beta", "v0.6.0",
+    draw_update_prompt(bottom, "v0.1.0-beta", "v0.2.0-beta",
                        "Updates itself from now on. Faster sync on the DSi and a fix for "
                        "saves with long names.", true, 0);
     save("10_update");
-    draw_update_prompt(bottom, "v0.5.0-beta", "v0.6.0", "", false, 0);
+    draw_update_prompt(bottom, "v0.1.0-beta", "v0.2.0-beta", "", false, 0);
     save("10b_update_manual");
 
     WifiMenuView wm;
