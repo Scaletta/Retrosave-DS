@@ -1,5 +1,6 @@
 #include "screens.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -198,6 +199,28 @@ static int beta_pill(Canvas &c, int x, int cy)
     return w;
 }
 
+// Retrosave logo: pixel cloud (blue to purple) with a white upload arrow, on a
+// 16x16 cell grid. Same shape as icon.bmp and the website favicon.
+static const Color logo_purple = color_rgb(0xc7, 0x7d, 0xff);
+
+static void draw_logo(Canvas &c, int x, int y, int cell)
+{
+    static const uint8_t cloud[][3] = { {3, 6, 9}, {4, 5, 10}, {5, 3, 12}, {6, 2, 13}, {7, 1, 14},
+                                        {8, 1, 14}, {9, 1, 14}, {10, 1, 14}, {11, 2, 13} };
+    static const uint8_t arrow[][3] = { {4, 7, 7}, {5, 6, 8}, {6, 5, 9}, {7, 4, 10},
+                                        {8, 7, 7}, {9, 7, 7}, {10, 7, 7} };
+    for (const auto &r : cloud)
+        for (int col = r[1]; col <= r[2]; col++)
+        {
+            // diagonal gradient, like the website logo
+            int t = (col + r[0]) * 255 / 30;
+            c.fill_rect(x + col * cell, y + r[0] * cell, cell, cell, blend(logo_purple, accent, t));
+        }
+    int half = cell / 2; // the arrow is one cell wide, centred on the cloud
+    for (const auto &r : arrow)
+        c.fill_rect(x + r[1] * cell + half, y + r[0] * cell, (r[2] - r[1] + 1) * cell, cell, white);
+}
+
 static void header(Canvas &c, const std::string &title, bool beta = false)
 {
     c.vgradient(0, 0, Canvas::W, layout::header_h, surface2, surface);
@@ -226,9 +249,8 @@ void draw_boot(Canvas &c, const std::vector<BootStep> &steps, const std::string 
     c.clear(bg);
     c.vgradient(0, 0, Canvas::W, 120, color_rgb(0x16, 0x24, 0x3a), bg);
 
-    // Logo: cloud with a sync arrow
-    icon_cloud(c, 128, 30, 20, accent);
-    icon_arrow(c, 128, 33, 8, white, true);
+    // Logo: pixel cloud, 3 px cells (48 px wide), rows 3..11 -> y 17..43
+    draw_logo(c, 128 - 24, 8, 3);
     int tw = Canvas::text_width("Retrosave", font_title);
     c.text(128, 66, "Retrosave", font_title, text, Align::Center);
     beta_pill(c, 128 + tw / 2 + 5, 60);

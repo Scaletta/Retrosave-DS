@@ -11,6 +11,7 @@ NAME		:= Retrosave
 GAME_TITLE	:= Retrosave
 GAME_SUBTITLE	:= retrosave.games
 GAME_AUTHOR	:= Scaletta
+GAME_ICON	:= icon.bmp
 
 SOURCEDIRS	:= source
 INCLUDEDIRS	:= source
