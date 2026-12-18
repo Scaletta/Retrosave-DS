@@ -33,6 +33,10 @@ struct Config
 
     // Ask server_url for a newer version of the app on start.
     bool check_updates = true;
+
+    // Use the DSi's own WiFi chip (WPA2) in DSi mode. 0 = always use the
+    // DS-compatible WiFi (open/WEP only), e.g. to rule out WiFi chip problems.
+    bool dsi_wifi = true;
 };
 
 // Loads the built-in defaults, then /retrosave/config.ini if it exists.

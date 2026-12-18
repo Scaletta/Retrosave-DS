@@ -119,7 +119,27 @@ static void set_step(int i, StepState st)
 }
 
 static bool g_wifi_on = false;
+static bool g_wifi_dsi = false;  // WiFi runs on the DSi's own chip
 static bool g_http_on = false;
+
+// FIFO channel and command shared with our ARM7 core (arm7/source/main.c).
+#define FIFO_RETROSAVE      FIFO_USER_01
+#define RS_CMD_WIFI_RELEASE 1
+
+// On a DSi in DSi mode, WiFi runs on the Atheros chip. DSWiFi can't reset it
+// (and Wifi_Deinit() crashes while lwIP runs), so it stays on after the app
+// exits, and the DSpico launcher then hangs starting any homebrew. Our ARM7
+// core resets the chip and switches the WiFi back to DS mode.
+static void release_dsi_wifi(void)
+{
+    fifoSendValue32(FIFO_RETROSAVE, RS_CMD_WIFI_RELEASE);
+    for (int i = 0; i < 120 && !fifoCheckValue32(FIFO_RETROSAVE); i++)
+        wait_frames(1);
+    bool done = fifoCheckValue32(FIFO_RETROSAVE);
+    if (done)
+        fifoGetValue32(FIFO_RETROSAVE);
+    log_msg("DSi WiFi release: %s\n", done ? "done" : "no answer from ARM7");
+}
 
 // Stops networking before leaving the app.
 static void shutdown_app(void)
@@ -131,29 +151,20 @@ static void shutdown_app(void)
     {
         Wifi_DisconnectAP();
         Wifi_DisableWifi();
-        wait_frames(3);
-        // No Wifi_Deinit(): DSWiFi can't shut down while lwIP runs (it
-        // crashes with "DSWifi can't be disabled if lwIP is active").
+        // Give the ARM7 time to stop the chip (DSWiFi's own card stop).
+        wait_frames(30);
+        if (g_wifi_dsi)
+            release_dsi_wifi();
     }
+    g_wifi_on = false;
     if (g_log)
         fclose(g_log);
     g_log = NULL;
 }
 
-// Leaves the app. On a DSi in DSi mode, WiFi runs on the Atheros SDIO chip,
-// which DSWiFi can't reset: going back to the loader leaves it running, and
-// the next homebrew started without a full reset (like Retrosave again)
-// hangs or fails to connect. Rebooting the DSi gives everything a clean start.
 [[noreturn]] static void quit_app(int code)
 {
-    bool reboot = isDSiMode() && g_wifi_on;
     shutdown_app();
-    if (reboot)
-    {
-        systemReboot();
-        while (1)
-            swiWaitForVBlank();
-    }
     exit(code);
 }
 
@@ -1328,7 +1339,10 @@ int main(int argc, char *argv[])
     set_step(STEP_WIFI, StepState::Running);
     draw_message(g_bottom, "", "Connecting to WiFi...", "", false);
     present_bottom();
-    bool wifi_ok = Wifi_InitDefault(WFC_CONNECT | WIFI_ATTEMPT_DSI_MODE);
+    unsigned int wifi_flags = WFC_CONNECT | (cfg.dsi_wifi ? WIFI_ATTEMPT_DSI_MODE : 0);
+    log_msg("WiFi: %s\n", cfg.dsi_wifi && isDSiMode() ? "DSi mode" : "DS mode");
+    g_wifi_dsi = cfg.dsi_wifi && isDSiMode();
+    bool wifi_ok = Wifi_InitDefault(wifi_flags);
     g_wifi_on = Wifi_CheckInit();  // Also when connecting failed: still shut it down
     if (!wifi_ok)
         fatal(STEP_WIFI, "Can't connect to WiFi",

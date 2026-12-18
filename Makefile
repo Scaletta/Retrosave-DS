@@ -33,7 +33,9 @@ ifneq ($(strip $(APP_VERSION)),)
 DEFINES		+= -DAPP_VERSION='"$(APP_VERSION)"'
 endif
 
-ARM7ELF		:= $(BLOCKSDS)/sys/arm7/main_core/arm7_dswifi_maxmod.elf
+# Own ARM7 core (arm7/): the default DSWiFi core plus a command that resets
+# the DSi WiFi chip before exiting.
+ARM7ELF		:= arm7/arm7.elf
 
 LIBS		:= -ldswifi9 -lnds9 -lmbedcrypto -lmbedtls -lmbedx509 -lcurl -lz
 
@@ -44,6 +46,17 @@ LIBDIRS		:= $(BLOCKSDS)/libs/dswifi \
 
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 
+
+$(ROM): $(ARM7ELF)
+
+$(ARM7ELF): $(wildcard arm7/source/*.c) arm7/Makefile
+	@+$(MAKE) -C arm7 --no-print-directory NAME=arm7 BLOCKSDS=$(BLOCKSDS) \
+		WONDERFUL_TOOLCHAIN=$(WONDERFUL_TOOLCHAIN)
+
+clean: clean-arm7
+.PHONY: clean-arm7
+clean-arm7:
+	@$(MAKE) -C arm7 --no-print-directory clean NAME=arm7 BLOCKSDS=$(BLOCKSDS)
 
 # Build and start the ROM in melonDS. Works from WSL with a Windows melonDS.
 .PHONY: run

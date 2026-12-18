@@ -59,6 +59,8 @@ bool config_load(Config &cfg)
             cfg.keep_versions = atoi(val.c_str());
         else if (key == "server_url" && !val.empty())
             cfg.server_url = val;
+        else if (key == "dsi_wifi")
+            cfg.dsi_wifi = !(val == "0" || val == "false" || val == "no");
         else if (key == "check_updates")
             cfg.check_updates = !(val == "0" || val == "false" || val == "no");
         else if (key == "save_dirs")
