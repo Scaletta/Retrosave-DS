@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /opt/blocksds-src
-          key: blocksds-v2-${{ hashFiles('tools/build-blocksds.sh') }}
+          key: blocksds-v3-${{ hashFiles('tools/build-blocksds.sh', 'tools/patches/*.patch') }}
 
       - name: Build BlocksDS from source (DSWiFi fixes not released yet)
         if: steps.sdk-cache.outputs.cache-hit != 'true'

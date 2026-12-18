@@ -133,5 +133,63 @@ int hit_rollback_confirm(int x, int y);                  // 0 roll back, 1 cance
 enum SettingsHit { SET_BACK = 100, SET_MINUS, SET_PLUS };
 int hit_settings(int x, int y);                          // Row index or SET_*
 
+// WiFi: choose how to connect. Rows: the console's WFC settings, up to 3
+// networks saved in the app, and "Other network".
+enum class WifiRowKind { Wfc, Saved, Other };
+struct WifiMenuRow
+{
+    WifiRowKind kind = WifiRowKind::Wfc;
+    std::string title;
+    std::string line;        // Second line, e.g. "WPA2"
+    std::string status;      // Right side, e.g. "In range"
+    Color status_color = theme::muted;
+};
+struct WifiMenuView
+{
+    std::vector<WifiMenuRow> rows;
+    int selected = 0;
+    std::string scan_status;  // In the header, e.g. "4 networks"
+    std::string footer;       // E.g. the auto-connect countdown
+};
+void draw_wifi_menu(Canvas &c, const WifiMenuView &v);
+int hit_wifi_menu(int x, int y, int n);                  // Row index
+
+// Nearby networks to pick from.
+struct WifiScanRow
+{
+    std::string ssid;
+    std::string security;     // "WPA2", "WEP", "Open"
+    int bars = 0;             // Signal, 0-3
+    bool supported = true;    // False: shown greyed out with note
+    std::string note;         // E.g. "Saved", "Needs DSi mode"
+};
+enum WifiScanHit { SCAN_BACK = 300 };
+void draw_wifi_scan(Canvas &c, const std::vector<WifiScanRow> &rows, int cursor, int scroll,
+                    const std::string &status);
+int hit_wifi_scan(int x, int y, int scroll, int n);      // Row index or SCAN_BACK
+
+// On-screen keyboard for a password.
+namespace kb {
+constexpr int cols = 10, char_rows = 4;
+constexpr int chars = cols * char_rows;   // Keys 0..39 type a character
+enum Key { SHIFT = chars, SYMBOLS, SPACE, DEL, OK, BACK };
+constexpr int key_y = 58, key_h = 22, key_pitch = 24;
+constexpr int max_len = 64;
+} // namespace kb
+struct KeyboardView
+{
+    std::string title;        // Header
+    std::string placeholder;  // Shown while text is empty
+    std::string text;
+    std::string error;        // Shown under the field, in red
+    bool shift = false;
+    bool symbols = false;
+    int focus = 0;            // Key for the D-pad
+};
+char kb_char(int key, bool shift, bool symbols);         // 0 if not a character key
+int kb_move(int key, int dx, int dy);                    // D-pad navigation
+void draw_keyboard(Canvas &c, const KeyboardView &v);
+int hit_keyboard(int x, int y);                          // kb key or -1
+
 std::string format_time(const std::string &iso);         // "17 Dec, 23:12"
 std::string format_size(long long bytes);                // "512 KB"

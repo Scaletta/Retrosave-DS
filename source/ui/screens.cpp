@@ -967,3 +967,260 @@ int hit_settings(int x, int y)
     }
     return -1;
 }
+
+// Bottom screen: WiFi
+
+static void footer(Canvas &c, const std::string &s, Color col = muted)
+{
+    c.fill_rect(0, 176, Canvas::W, 16, surface);
+    c.text(128, 188, Canvas::ellipsize(s, font_small, 248), font_small, col, Align::Center);
+}
+
+static void wifi_icon(Canvas &c, int x, int y, int bars, Color on, Color off)
+{
+    // Three bars of rising height, bottom-aligned at y
+    for (int i = 0; i < 3; i++)
+    {
+        int h = 4 + i * 3;
+        c.round_rect(x + i * 5, y - h, 3, h, 1, i < bars ? on : off);
+    }
+}
+
+void draw_wifi_menu(Canvas &c, const WifiMenuView &v)
+{
+    c.clear(bg);
+    header(c, "Choose WiFi");
+    if (!v.scan_status.empty())
+        c.text(246, 16, v.scan_status, font_small, muted, Align::Right);
+
+    int n = (int)v.rows.size();
+    if (n > layout::set_rows)
+        n = layout::set_rows;
+    for (int i = 0; i < n; i++)
+    {
+        const WifiMenuRow &r = v.rows[i];
+        int y = layout::set_row_y + i * (layout::set_row_h + layout::set_row_gap);
+        bool sel = v.selected == i;
+        c.round_rect(8, y, 240, layout::set_row_h, 8, sel ? blend(accent, surface, 40) : surface);
+        if (sel)
+            c.round_rect_outline(8, y, 240, layout::set_row_h, 8, accent, 1);
+
+        int status_w = r.status.empty() ? 0 : Canvas::text_width(r.status, font_small) + 8;
+        int text_w = 222 - status_w;
+        Color title_col = r.kind == WifiRowKind::Other ? accent : text;
+        c.text(18, y + 12, Canvas::ellipsize(r.title, font_body, text_w), font_body, title_col);
+        c.text(18, y + 24, Canvas::ellipsize(r.line, font_small, text_w), font_small, muted);
+        if (!r.status.empty())
+            c.text(240, y + 18, r.status, font_small, r.status_color, Align::Right);
+    }
+    footer(c, v.footer);
+}
+
+int hit_wifi_menu(int x, int y, int n)
+{
+    if (x < 8 || x >= 248)
+        return -1;
+    for (int i = 0; i < n && i < layout::set_rows; i++)
+    {
+        int ry = layout::set_row_y + i * (layout::set_row_h + layout::set_row_gap);
+        if (y >= ry && y < ry + layout::set_row_h)
+            return i;
+    }
+    return -1;
+}
+
+void draw_wifi_scan(Canvas &c, const std::vector<WifiScanRow> &rows, int cursor, int scroll,
+                    const std::string &status)
+{
+    c.clear(bg);
+    back_header(c, "Networks");
+    if (rows.empty())
+        c.text(128, 96, status, font_body, muted, Align::Center);
+    for (int i = 0; i < layout::set_rows; i++)
+    {
+        int idx = scroll + i;
+        if (idx >= (int)rows.size())
+            break;
+        const WifiScanRow &r = rows[idx];
+        int y = layout::set_row_y + i * (layout::set_row_h + layout::set_row_gap);
+        bool sel = cursor == idx;
+        c.round_rect(8, y, 240, layout::set_row_h, 8, sel ? blend(accent, surface, 40) : surface);
+        if (sel)
+            c.round_rect_outline(8, y, 240, layout::set_row_h, 8, accent, 1);
+        Color tc = r.supported ? text : muted;
+        c.text(18, y + 12, Canvas::ellipsize(r.ssid, font_body, 190), font_body, tc);
+        std::string line = r.security;
+        if (!r.note.empty())
+            line += "  " + r.note;
+        c.text(18, y + 24, line, font_small, r.supported ? muted : orange);
+        wifi_icon(c, 226, y + 20, r.bars, r.supported ? green : muted, theme::line);
+    }
+    // Scroll hint
+    if (scroll > 0)
+        c.text(250, 34, "^", font_small, muted, Align::Right);
+    if (scroll + layout::set_rows < (int)rows.size())
+        c.text(250, 172, "v", font_small, muted, Align::Right);
+    footer(c, rows.empty() ? "B Back" : "A Choose   B Back   " + status);
+}
+
+int hit_wifi_scan(int x, int y, int scroll, int n)
+{
+    if (y < layout::header_h && x < 70)
+        return SCAN_BACK;
+    if (x < 8 || x >= 248)
+        return -1;
+    for (int i = 0; i < layout::set_rows; i++)
+    {
+        int ry = layout::set_row_y + i * (layout::set_row_h + layout::set_row_gap);
+        if (y >= ry && y < ry + layout::set_row_h && scroll + i < n)
+            return scroll + i;
+    }
+    return -1;
+}
+
+// Keyboard
+
+static const char *const kb_layers[3][kb::char_rows] = {
+    { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-" },
+    { "!@#$%^&*()", "QWERTYUIOP", "ASDFGHJKL\"", "ZXCVBNM;:_" },
+    { "1234567890", "-_=+[]{}\\|", ";:'\",.<>/?", "~`!@#$%^&*" },
+};
+
+char kb_char(int key, bool shift, bool symbols)
+{
+    if (key < 0 || key >= kb::chars)
+        return 0;
+    int layer = symbols ? 2 : (shift ? 1 : 0);
+    return kb_layers[layer][key / kb::cols][key % kb::cols];
+}
+
+struct KbRect { int x, y, w, h; };
+
+static KbRect kb_rect(int key)
+{
+    if (key < kb::chars)
+    {
+        int r = key / kb::cols, col = key % kb::cols;
+        return { 3 + col * 25, kb::key_y + r * kb::key_pitch, 23, kb::key_h };
+    }
+    int y = kb::key_y + kb::char_rows * kb::key_pitch;
+    switch (key)
+    {
+        case kb::SHIFT: return { 3, y, 46, kb::key_h };
+        case kb::SYMBOLS: return { 51, y, 33, kb::key_h };
+        case kb::SPACE: return { 86, y, 84, kb::key_h };
+        case kb::DEL: return { 172, y, 33, kb::key_h };
+        case kb::OK: return { 207, y, 46, kb::key_h };
+    }
+    return { 0, 0, 0, 0 };
+}
+
+int kb_move(int key, int dx, int dy)
+{
+    // Bottom row keys and the column each stands for
+    static const int bottom[5] = { kb::SHIFT, kb::SYMBOLS, kb::SPACE, kb::DEL, kb::OK };
+    static const int bottom_col[5] = { 0, 2, 4, 7, 8 };
+    auto bottom_of_col = [](int col) {
+        if (col <= 1) return 0;
+        if (col == 2) return 1;
+        if (col <= 6) return 2;
+        if (col == 7) return 3;
+        return 4;
+    };
+
+    if (key < kb::chars)
+    {
+        int r = key / kb::cols, col = key % kb::cols;
+        if (dx)
+            col = (col + dx + kb::cols) % kb::cols;
+        if (dy)
+        {
+            r += dy;
+            if (r < 0)
+                r = kb::char_rows;  // Wrap to the bottom row
+            if (r == kb::char_rows)
+                return bottom[bottom_of_col(col)];
+        }
+        return r * kb::cols + col;
+    }
+    int b = 0;
+    for (int i = 0; i < 5; i++)
+        if (bottom[i] == key)
+            b = i;
+    if (dx)
+        return bottom[(b + dx + 5) % 5];
+    if (dy < 0)
+        return (kb::char_rows - 1) * kb::cols + bottom_col[b];
+    if (dy > 0)
+        return bottom_col[b];  // Wrap to the top row
+    return key;
+}
+
+void draw_keyboard(Canvas &c, const KeyboardView &v)
+{
+    c.clear(bg);
+    back_header(c, v.title);
+
+    // Text field, showing the end of the text when it doesn't fit
+    c.round_rect(8, 29, 240, 23, 6, surface);
+    c.round_rect_outline(8, 29, 240, 23, 6, accent, 1);
+    if (v.text.empty())
+        c.text(16, 45, Canvas::ellipsize(v.placeholder, font_body, 224), font_body, muted);
+    else
+    {
+        std::string shown = v.text;
+        bool cut = false;
+        while (Canvas::text_width((cut ? "..." : "") + shown, font_body) > 220 && !shown.empty())
+        {
+            shown.erase(0, 1);
+            cut = true;
+        }
+        int w = c.text(16, 45, (cut ? "..." : "") + shown, font_body, text);
+        c.fill_rect(16 + w + 1, 33, 1, 15, accent);
+    }
+
+    for (int k = 0; k <= kb::OK; k++)
+    {
+        KbRect r = kb_rect(k);
+        bool focus = v.focus == k;
+        bool on = (k == kb::SHIFT && v.shift) || (k == kb::SYMBOLS && v.symbols);
+        Color bgc = k == kb::OK ? accent : (on ? blend(accent, surface2, 60) : surface2);
+        c.round_rect(r.x, r.y, r.w, r.h, 4, bgc);
+        if (focus)
+            c.round_rect_outline(r.x, r.y, r.w, r.h, 4, white, 1);
+        std::string label;
+        if (k < kb::chars)
+            label = std::string(1, kb_char(k, v.shift, v.symbols));
+        else if (k == kb::SHIFT)
+            label = "Shift";
+        else if (k == kb::SYMBOLS)
+            label = v.symbols ? "abc" : "#+=";
+        else if (k == kb::SPACE)
+            label = "Space";
+        else if (k == kb::DEL)
+            label = "Del";
+        else if (k == kb::OK)
+            label = "OK";
+        c.text(r.x + r.w / 2, r.y + 15, label, font_body, k == kb::OK ? white : text,
+               Align::Center);
+    }
+
+    if (!v.error.empty())
+        footer(c, v.error, red);
+    else
+        footer(c, "A Type   B Delete   L Shift   START OK");
+}
+
+int hit_keyboard(int x, int y)
+{
+    if (y < layout::header_h && x < 70)
+        return kb::BACK;
+    for (int k = 0; k <= kb::OK; k++)
+    {
+        KbRect r = kb_rect(k);
+        // Touch areas include the gaps between keys
+        if (x >= r.x - 1 && x < r.x + r.w + 1 && y >= r.y - 1 && y < r.y + r.h + 1)
+            return k;
+    }
+    return -1;
+}

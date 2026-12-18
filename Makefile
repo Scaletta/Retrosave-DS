@@ -36,8 +36,20 @@ endif
 # Own ARM7 core (arm7/): the default DSWiFi core plus a command that resets
 # the DSi WiFi chip before exiting.
 ARM7ELF		:= arm7/arm7.elf
+DSWIFI9		:= -ldswifi9
+ARM7DEBUG	:= 0
 
-LIBS		:= -ldswifi9 -lnds9 -lmbedcrypto -lmbedtls -lmbedx509 -lcurl -lz
+# make WIFI_DEBUG=1: a build that shows DSWiFi's log while connecting
+# (Retrosave-wifidebug.nds, debug versions of DSWiFi and libnds on the ARM7).
+ifeq ($(WIFI_DEBUG),1)
+NAME		:= Retrosave-wifidebug
+DEFINES		+= -DWIFI_DEBUG
+ARM7ELF		:= arm7/arm7_debug.elf
+DSWIFI9		:= -ldswifi9d
+ARM7DEBUG	:= 1
+endif
+
+LIBS		:= $(DSWIFI9) -lnds9 -lmbedcrypto -lmbedtls -lmbedx509 -lcurl -lz
 
 LIBDIRS		:= $(BLOCKSDS)/libs/dswifi \
 		   $(BLOCKSDS)/libs/libnds \
@@ -49,14 +61,17 @@ include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 
 $(ROM): $(ARM7ELF)
 
-$(ARM7ELF): $(wildcard arm7/source/*.c) arm7/Makefile
+# Also rebuilt when the DSWiFi library changes (it's patched, tools/patches)
+$(ARM7ELF): $(wildcard arm7/source/*.c) arm7/Makefile $(wildcard $(BLOCKSDS)/libs/dswifi/lib/libdswifi7*.a)
 	@+$(MAKE) -C arm7 --no-print-directory NAME=arm7 BLOCKSDS=$(BLOCKSDS) \
-		WONDERFUL_TOOLCHAIN=$(WONDERFUL_TOOLCHAIN)
+		WONDERFUL_TOOLCHAIN=$(WONDERFUL_TOOLCHAIN) DEBUG_LIBS=$(ARM7DEBUG) \
+		BUILDDIR=build/$(notdir $(basename $(ARM7ELF))) ELF=$(notdir $(ARM7ELF))
 
 clean: clean-arm7
 .PHONY: clean-arm7
 clean-arm7:
 	@$(MAKE) -C arm7 --no-print-directory clean NAME=arm7 BLOCKSDS=$(BLOCKSDS)
+	@rm -rf arm7/build arm7/arm7.elf arm7/arm7_debug.elf
 
 # Build and start the ROM in melonDS. Works from WSL with a Windows melonDS.
 .PHONY: run

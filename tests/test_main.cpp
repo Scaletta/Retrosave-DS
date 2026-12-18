@@ -16,6 +16,7 @@
 #include "sha256.h"
 #include "sync.h"
 #include "version.h"
+#include "wifi_networks.h"
 
 static int g_failed = 0;
 static int g_passed = 0;
@@ -588,6 +589,62 @@ static void test_version_compare()
     CHECK(version_compare("v0.4.9", "v0.5.0-beta") < 0);
 }
 
+static void test_wifi_networks()
+{
+    // Parse: spaces inside values are kept, bad blocks dropped, max 3
+    std::string text =
+        "# comment\n"
+        "[network]\nssid = Home WiFi\nsecurity = wpa2\nkey = pass word \n"
+        "[network]\nssid = Cafe\nsecurity = open\nkey = \n"
+        "[network]\nssid = Broken\nsecurity = wpa3\nkey = x\n"
+        "[network]\nssid = Home WiFi\nsecurity = wep\nkey = dup\n"
+        "[network]\nssid = Office\r\nsecurity = wep\r\nkey = 12345\r\n"
+        "[network]\nssid = Fourth\nsecurity = open\n";
+    std::vector<SavedNetwork> n = wifi_networks_parse(text);
+    CHECK_EQ(n.size(), (size_t)3);
+    CHECK_EQ(n[0].ssid, std::string("Home WiFi"));
+    CHECK_EQ(n[0].key, std::string("pass word "));
+    CHECK_EQ(n[1].security, std::string("open"));
+    CHECK_EQ(n[2].ssid, std::string("Office"));
+    CHECK_EQ(n[2].key, std::string("12345"));
+
+    // Round trip
+    std::vector<SavedNetwork> back = wifi_networks_parse(wifi_networks_serialize(n));
+    CHECK_EQ(back.size(), n.size());
+    for (size_t i = 0; i < back.size() && i < n.size(); i++)
+    {
+        CHECK_EQ(back[i].ssid, n[i].ssid);
+        CHECK_EQ(back[i].security, n[i].security);
+        CHECK_EQ(back[i].key, n[i].key);
+    }
+
+    // Remember: moves to the front, replaces, drops the oldest
+    wifi_networks_remember(n, { "Office", "wpa2", "newpassword" });
+    CHECK_EQ(n.size(), (size_t)3);
+    CHECK_EQ(n[0].ssid, std::string("Office"));
+    CHECK_EQ(n[0].key, std::string("newpassword"));
+    wifi_networks_remember(n, { "Hotspot", "wpa2", "12345678" });
+    CHECK_EQ(n.size(), (size_t)3);
+    CHECK_EQ(n[0].ssid, std::string("Hotspot"));
+    CHECK_EQ(n[2].ssid, std::string("Home WiFi"));  // "Cafe" was the oldest
+
+    CHECK(wifi_networks_forget(n, "Office"));
+    CHECK(!wifi_networks_forget(n, "Office"));
+    CHECK_EQ(n.size(), (size_t)2);
+
+    // Keys
+    std::string k;
+    CHECK(wifi_wep_key("abcde", k) && k == "abcde");
+    CHECK(wifi_wep_key("0A1b2C3d4E", k) && k.size() == 5 && (unsigned char)k[0] == 0x0a &&
+          (unsigned char)k[4] == 0x4e);
+    CHECK(!wifi_wep_key("0A1b2C3d4G", k));
+    CHECK(!wifi_wep_key("abcdef", k));
+    CHECK(wifi_wpa_key_ok("12345678"));
+    CHECK(!wifi_wpa_key_ok("1234567"));
+    CHECK(!wifi_wpa_key_ok(std::string(64, 'z')));
+    CHECK(wifi_wpa_key_ok(std::string(64, 'a')));
+}
+
 int main()
 {
     char tmpl[] = "/tmp/savesync-test-XXXXXX";
@@ -611,6 +668,7 @@ int main()
         { "cloud api", test_cloud_api },
         { "cloud versions in engine", test_cloud_versions_in_engine },
         { "version compare", test_version_compare },
+        { "wifi networks", test_wifi_networks },
     };
     for (auto &t : tests)
     {

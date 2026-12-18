@@ -14,6 +14,7 @@
 #define CLOUD_MANIFEST_PATH SAVESYNC_DIR "/manifest_account.txt"
 #define DEFAULT_SERVER_URL  "https://retrosave.games"
 #define SETTINGS_PATH   SAVESYNC_DIR "/settings.ini"
+#define WIFI_PATH       SAVESYNC_DIR "/wifi.ini"         // Networks added in the app
 
 struct Config
 {
@@ -53,6 +54,8 @@ struct Settings
     std::string storage = "auto";  // auto, sd (DSi SD card), fat (flashcard), both
     std::string backend;  // Where saves go: drive (Google Drive), account (retrosave.games).
                           // Empty until chosen on the first start.
+    std::string wifi_last;    // WiFi used last time: "wfc" (the console's
+                              // settings) or the SSID of a saved network
 };
 void settings_load(Settings &s);
 bool settings_save(const Settings &s);

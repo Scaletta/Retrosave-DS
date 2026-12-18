@@ -133,6 +133,38 @@ int main()
     draw_update_prompt(bottom, "v0.5.0-beta", "v0.6.0", "", false, 0);
     save("10b_update_manual");
 
+    WifiMenuView wm;
+    wm.rows = {
+        { WifiRowKind::Wfc, "Known WFC networks", "From the console's internet settings", "Axolotl Spawn", theme::green },
+        { WifiRowKind::Saved, "Phone hotspot", "WPA2  Saved in Retrosave", "In range", theme::green },
+        { WifiRowKind::Saved, "Office", "WPA2  Saved in Retrosave", "Not found", theme::muted },
+        { WifiRowKind::Other, "Other network...", "Pick a nearby network and type its password", "", theme::muted },
+    };
+    wm.selected = 1; wm.scan_status = "6 networks";
+    wm.footer = "Connecting to Phone hotspot in 3   Any button stops";
+    draw_wifi_menu(bottom, wm);
+    save("11_wifi_menu");
+
+    std::vector<WifiScanRow> sr = {
+        { "Axolotl Spawn 2Ghz", "WPA2", 3, true, "In WFC settings" },
+        { "Phone hotspot", "WPA2", 2, true, "Saved" },
+        { "Neighbours-5G-and-a-very-long-name-here", "WPA2", 1, true, "" },
+        { "Old router", "WPA", 1, false, "WPA isn't supported" },
+        { "Cafe", "Open", 0, true, "" },
+        { "Library", "WEP", 2, true, "" },
+    };
+    draw_wifi_scan(bottom, sr, 1, 0, "6 found");
+    save("12_wifi_scan");
+
+    KeyboardView kv;
+    kv.title = "Password"; kv.placeholder = "Password for Phone hotspot";
+    kv.text = "hunter2 is my password"; kv.focus = 14;
+    draw_keyboard(bottom, kv);
+    save("13_keyboard");
+    kv.text = ""; kv.symbols = true; kv.focus = kb::OK; kv.error = "WPA2 passwords have 8 to 63 characters";
+    draw_keyboard(bottom, kv);
+    save("13b_keyboard_symbols");
+
     UiState empty;
     draw_details(top, empty);
     draw_list(bottom, empty);

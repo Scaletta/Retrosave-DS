@@ -53,7 +53,7 @@ always be rolled back.
 | Console / mode | WiFi networks |
 | --- | --- |
 | DS, DS Lite, DSi in DS mode | Open or WEP only |
-| DSi in DSi mode | Open, WEP, WPA, WPA2 |
+| DSi in DSi mode | Open, WEP, WPA2 |
 
 - **Flashcarts** with a DLDI driver (most of them, including the DSpico).
 - **DSi SD card**, started with [TWiLight Menu++](https://github.com/DS-Homebrew/TWiLightMenu)
@@ -62,9 +62,12 @@ always be rolled back.
 - **melonDS** for testing (see [Development](#-development)).
 
 > [!TIP]
-> Set up WiFi in the console's own settings first. On a DSi, WPA2 networks go
-> in the "Advanced setup" slots of the system settings. Some old flashcarts
-> start homebrew in DS mode even on a DSi; then only open and WEP networks work.
+> On start, Retrosave asks which WiFi to use: the networks saved in the
+> console's own settings ("Known WFC networks"), or another nearby network
+> whose password you type in the app. Retrosave remembers up to 3 of those
+> (in `/retrosave/wifi.ini`) and connects to the last one used on its own
+> after 3 seconds when it's in range. Some old flashcarts start homebrew in DS
+> mode even on a DSi; then only open and WEP networks work.
 
 ## 📦 Install
 

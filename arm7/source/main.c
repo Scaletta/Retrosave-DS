@@ -47,9 +47,6 @@ void XM7_Value32Handler(u32 command, void *userdata)
 #if defined(USE_DSWIFI)
 #include <dsiwifi7_bmi.h>
 
-// From DSWiFi's DSi card driver (exported, not in a public header).
-int wifi_card_write_func0_u8(u32 addr, u8 val);
-
 // FIFO channel shared with the ARM9 (source/main.cpp).
 #define FIFO_RETROSAVE      FIFO_USER_01
 #define RS_CMD_WIFI_RELEASE 1
@@ -63,18 +60,22 @@ static void retrosave_fifo_handler(u32 value, void *userdata)
         wifi_release_requested = true;
 }
 
-// DSWiFi can't fully shut down the DSi (Atheros) WiFi chip: it stays powered
-// with its firmware running, its SDIO interrupt armed and the WiFi GPIO in
-// DSi mode. Loaders started after the app (like the DSpico launcher) then
-// hang when they boot homebrew; only a game boot through the system resets
-// it. Called after Wifi_DisableWifi() has stopped the library.
+// DSWiFi can't fully shut down the DSi (Atheros) WiFi chip: it stays with
+// its SDIO interrupt armed and the WiFi GPIO in DSi mode. Loaders started
+// after the app (like the DSpico launcher) then hang when they boot homebrew.
+// Called after Wifi_DisableWifi() has stopped the library: switches the card
+// interrupts off, soft-resets the chip and puts WiFi back in DS mode.
+//
+// A second DSi-mode WiFi start still fails until the DSi is switched off and
+// on: the firmware the DSi loaded at power-on can only be launched once.
 static void wifi_release(void)
 {
     int oldIME = enterCriticalSection();
 
-    ath6k_deinit_hw();                  // Card interrupts off
-    wifi_card_write_func0_u8(0x06, 0x08); // CCCR I/O abort: RES (soft reset)
-    swiDelay(134056);                   // ~1 ms
+    ath6k_deinit_hw();                   // Card interrupts off
+    // Soft reset (CCCR I/O abort, RES bit): enough for the launcher.
+    SDIO_func0_write_u8(0x06, 0x08);
+    swiDelay(20 * 134056);               // ~20 ms
 
     gpioSetWifiMode(GPIO_WIFI_MODE_NTR); // Back to DS WiFi, the boot default
     swiDelay(5 * 134056);

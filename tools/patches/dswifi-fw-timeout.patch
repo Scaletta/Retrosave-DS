@@ -1,0 +1,27 @@
+diff --git a/source/arm7/twl/card.twl.c b/source/arm7/twl/card.twl.c
+index c38bedc..c6e2a33 100644
+--- a/source/arm7/twl/card.twl.c
++++ b/source/arm7/twl/card.twl.c
+@@ -1442,12 +1442,21 @@ static int wifi_card_wlan_init_bmifinish(void)
+     WLOG_FLUSH();
+     wifi_card_bmi_start_firmware();
+ 
+-    while (1)
++    // Wait for the firmware, but not forever: the firmware the DSi loaded at
++    // power-on can only be launched once, and a second launch never answers.
++    for (u32 tries = 0; ; tries++)
+     {
+         u32 is_ready = wifi_card_read_intern_word(device_host_interest_addr + 0x58);
+         if (is_ready == 1)
+             break;
+ 
++        if (tries > 100000)
++        {
++            WLOG_PUTS("T: FW didn't start\n");
++            WLOG_FLUSH();
++            return -1;
++        }
++
+         ioDelay(0x1000);
+     }
+ 

@@ -137,6 +137,8 @@ void settings_load(Settings &s)
             s.storage = val;
         else if (key == "backend" && (val == "drive" || val == "account"))
             s.backend = val;
+        else if (key == "wifi_last")
+            s.wifi_last = val;
     }
     fclose(f);
 }
@@ -151,6 +153,8 @@ bool settings_save(const Settings &s)
             s.auto_sync ? 1 : 0, s.keep_versions, s.storage.c_str());
     if (!s.backend.empty())
         fprintf(f, "backend = %s\n", s.backend.c_str());
+    if (!s.wifi_last.empty())
+        fprintf(f, "wifi_last = %s\n", s.wifi_last.c_str());
     fclose(f);
     return true;
 }
