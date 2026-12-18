@@ -118,6 +118,31 @@ static void set_step(int i, StepState st)
     present_top();
 }
 
+static bool g_wifi_on = false;
+static bool g_http_on = false;
+
+// Leaves the hardware as we found it before going back to the loader. On a
+// DSi in DSi mode, WiFi runs on the Atheros SDIO chip: without Wifi_Deinit()
+// it stays initialised, and the next homebrew started without a full reset
+// (like Retrosave again) hangs while bringing it up.
+static void shutdown_app(void)
+{
+    if (g_http_on)
+        http_cleanup();
+    g_http_on = false;
+    if (g_wifi_on)
+    {
+        Wifi_DisconnectAP();
+        Wifi_DisableWifi();
+        wait_frames(3);  // Wifi_Deinit() needs the ARM7 to have stopped first
+        Wifi_Deinit();
+    }
+    g_wifi_on = false;
+    if (g_log)
+        fclose(g_log);
+    g_log = NULL;
+}
+
 [[noreturn]] static void fatal(int step, const std::string &title, const std::string &msg)
 {
     log_msg("FATAL: %s: %s\n", title.c_str(), msg.c_str());
@@ -131,8 +156,7 @@ static void set_step(int i, StepState st)
         scanKeys();
         if (keysDown() & KEY_START)
         {
-            if (g_log)
-                fclose(g_log);
+            shutdown_app();
             exit(1);
         }
     }
@@ -1219,11 +1243,7 @@ static void check_for_update(void)
                  "Start Retrosave again to use the new version.", "A Close the app", false);
     present_bottom();
     wait_for_a();
-    http_cleanup();
-    Wifi_DisconnectAP();
-    Wifi_DisableWifi();
-    if (g_log)
-        fclose(g_log);
+    shutdown_app();
     exit(0);
 }
 
@@ -1296,12 +1316,15 @@ int main(int argc, char *argv[])
     set_step(STEP_WIFI, StepState::Running);
     draw_message(g_bottom, "", "Connecting to WiFi...", "", false);
     present_bottom();
-    if (!Wifi_InitDefault(WFC_CONNECT | WIFI_ATTEMPT_DSI_MODE))
+    bool wifi_ok = Wifi_InitDefault(WFC_CONNECT | WIFI_ATTEMPT_DSI_MODE);
+    g_wifi_on = Wifi_CheckInit();  // Also when connecting failed: still shut it down
+    if (!wifi_ok)
         fatal(STEP_WIFI, "Can't connect to WiFi",
               isDSiMode() ? "Set up a connection in the DSi's internet settings."
                           : "Set up a connection in the console's settings. DS mode only "
                             "supports open and WEP networks.");
-    if (!http_init())
+    g_http_on = http_init();
+    if (!g_http_on)
         fatal(STEP_WIFI, "Network error", "The network library failed to start.");
     set_step(STEP_WIFI, StepState::Done);
 
@@ -1453,10 +1476,6 @@ int main(int argc, char *argv[])
         }
     }
 
-    http_cleanup();
-    Wifi_DisconnectAP();
-    Wifi_DisableWifi();
-    if (g_log)
-        fclose(g_log);
+    shutdown_app();
     return 0;
 }
