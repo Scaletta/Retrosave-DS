@@ -1,0 +1,11 @@
+# Copy to local.mk and adjust. local.mk is not committed.
+# Path to melonDS. From WSL, use the /mnt/c/... form of the Windows path.
+MELONDS := /mnt/c/Tools/melonDS/melonDS.exe
+
+# Google OAuth client built into the app (optional here if config.ini has one).
+SAVESYNC_CLIENT_ID := 1234567890-abc.apps.googleusercontent.com
+SAVESYNC_CLIENT_SECRET := GOCSPX-...
+
+# BlocksDS built from source with tools/build-blocksds.sh (has the DSWiFi
+# fixes that real hardware needs). Run "make clean" after changing it.
+BLOCKSDS := $(HOME)/blocksds-core

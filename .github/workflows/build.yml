@@ -1,0 +1,109 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (sync core, host build)
+        run: make -C tests
+
+  build:
+    runs-on: ubuntu-latest
+    container: skylyrac/blocksds:dev-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install extra packages
+        run: |
+          wf-pacman -Sy --noconfirm --needed \
+            toolchain-gcc-arm-none-eabi-zlib blocksds-mbedtls blocksds-libcurl
+
+      - name: Cache BlocksDS built from source
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/blocksds-src
+          key: blocksds-v2-${{ hashFiles('tools/build-blocksds.sh') }}
+
+      - name: Build BlocksDS from source (DSWiFi fixes not released yet)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          apt-get update -q && apt-get install -y -q --no-install-recommends build-essential
+          tools/build-blocksds.sh /opt/blocksds-src/core
+
+      - name: Build
+        env:
+          BLOCKSDS: /opt/blocksds-src/core
+          SAVESYNC_CLIENT_ID: ${{ secrets.SAVESYNC_CLIENT_ID }}
+          SAVESYNC_CLIENT_SECRET: ${{ secrets.SAVESYNC_CLIENT_SECRET }}
+          # On a v* tag the app reports that tag as its version.
+          APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: |
+          if [ -z "$SAVESYNC_CLIENT_ID" ]; then
+            echo "::warning::No SAVESYNC_CLIENT_ID secret: users will need config.ini"
+          fi
+          make -j"$(nproc)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Retrosave
+          path: |
+            Retrosave.nds
+            config.example.ini
+
+  # Push a tag like v0.1.1-beta to publish a release. The app's updater offers the
+  # latest one to every console.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [tests, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Retrosave
+          path: dist
+
+      - name: Hash and sign
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::Add the UPDATE_SIGNING_KEY secret (tools/gen_update_key.sh)"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          openssl ec -in "$RUNNER_TEMP/key.pem" -pubout -out "$RUNNER_TEMP/pub.pem"
+
+          # The app checks updates against the key built into it, so this
+          # release must carry the same key, or it could never update again.
+          sed -n 's/^ *"\(.*\)\\n"$/\1/p' source/update_key.h > "$RUNNER_TEMP/built-in.pem"
+          if ! cmp -s "$RUNNER_TEMP/pub.pem" "$RUNNER_TEMP/built-in.pem"; then
+            echo "::error::source/update_key.h doesn't match UPDATE_SIGNING_KEY"
+            exit 1
+          fi
+
+          cd dist
+          sha256sum Retrosave.nds > Retrosave.nds.sha256
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/key.pem" -out Retrosave.nds.sig Retrosave.nds
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.pem" -signature Retrosave.nds.sig Retrosave.nds
+          rm "$RUNNER_TEMP/key.pem"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Retrosave $GITHUB_REF_NAME" --generate-notes \
+            dist/Retrosave.nds dist/Retrosave.nds.sha256 dist/Retrosave.nds.sig \
+            dist/config.example.ini

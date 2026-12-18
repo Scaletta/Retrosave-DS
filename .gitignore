@@ -1,0 +1,11 @@
+build/
+*.nds
+*.elf
+compile_commands.json
+config.ini
+token.txt
+local.mk
+tests/build/
+tools/preview/build/
+tools/preview/out/
+*.pem

@@ -1,0 +1,4 @@
+# Keep Unix line endings, also in Windows checkouts (scripts and Makefiles break on CRLF)
+* text=auto eol=lf
+*.png binary
+*.nds binary
