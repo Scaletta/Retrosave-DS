@@ -121,10 +121,7 @@ static void set_step(int i, StepState st)
 static bool g_wifi_on = false;
 static bool g_http_on = false;
 
-// Leaves the hardware as we found it before going back to the loader. On a
-// DSi in DSi mode, WiFi runs on the Atheros SDIO chip: without Wifi_Deinit()
-// it stays initialised, and the next homebrew started without a full reset
-// (like Retrosave again) hangs while bringing it up.
+// Stops networking before leaving the app.
 static void shutdown_app(void)
 {
     if (g_http_on)
@@ -134,13 +131,30 @@ static void shutdown_app(void)
     {
         Wifi_DisconnectAP();
         Wifi_DisableWifi();
-        wait_frames(3);  // Wifi_Deinit() needs the ARM7 to have stopped first
-        Wifi_Deinit();
+        wait_frames(3);
+        // No Wifi_Deinit(): DSWiFi can't shut down while lwIP runs (it
+        // crashes with "DSWifi can't be disabled if lwIP is active").
     }
-    g_wifi_on = false;
     if (g_log)
         fclose(g_log);
     g_log = NULL;
+}
+
+// Leaves the app. On a DSi in DSi mode, WiFi runs on the Atheros SDIO chip,
+// which DSWiFi can't reset: going back to the loader leaves it running, and
+// the next homebrew started without a full reset (like Retrosave again)
+// hangs or fails to connect. Rebooting the DSi gives everything a clean start.
+[[noreturn]] static void quit_app(int code)
+{
+    bool reboot = isDSiMode() && g_wifi_on;
+    shutdown_app();
+    if (reboot)
+    {
+        systemReboot();
+        while (1)
+            swiWaitForVBlank();
+    }
+    exit(code);
 }
 
 [[noreturn]] static void fatal(int step, const std::string &title, const std::string &msg)
@@ -156,8 +170,7 @@ static void shutdown_app(void)
         scanKeys();
         if (keysDown() & KEY_START)
         {
-            shutdown_app();
-            exit(1);
+            quit_app(1);
         }
     }
 }
@@ -1243,8 +1256,7 @@ static void check_for_update(void)
                  "Start Retrosave again to use the new version.", "A Close the app", false);
     present_bottom();
     wait_for_a();
-    shutdown_app();
-    exit(0);
+    quit_app(0);
 }
 
 int main(int argc, char *argv[])
@@ -1476,6 +1488,5 @@ int main(int argc, char *argv[])
         }
     }
 
-    shutdown_app();
-    return 0;
+    quit_app(0);
 }
